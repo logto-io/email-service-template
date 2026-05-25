@@ -1,0 +1,118 @@
+name: Validate email config
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  validate-email-config:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate email-config.json
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+
+          const expectedTemplates = [
+            ['SignIn', '{{code}}'],
+            ['Register', '{{code}}'],
+            ['ForgotPassword', '{{code}}'],
+            ['OrganizationInvitation', '{{link}}'],
+            ['Generic', '{{code}}'],
+            ['UserPermissionValidation', '{{code}}'],
+            ['BindNewIdentifier', '{{code}}'],
+            ['MfaVerification', '{{code}}'],
+            ['BindMfa', '{{code}}'],
+          ];
+
+          const fail = (message) => {
+            console.error(message);
+            process.exit(1);
+          };
+
+          let templates;
+
+          try {
+            templates = JSON.parse(fs.readFileSync('email-config.json', 'utf8'));
+          } catch (error) {
+            fail(`Failed to parse email-config.json: ${error.message}`);
+          }
+
+          if (!Array.isArray(templates)) {
+            fail('email-config.json must contain a JSON array.');
+          }
+
+          if (templates.length !== expectedTemplates.length) {
+            fail(`Expected ${expectedTemplates.length} templates, got ${templates.length}.`);
+          }
+
+          const templatesByUsageType = new Map();
+
+          for (const template of templates) {
+            if (!template || typeof template !== 'object' || Array.isArray(template)) {
+              fail('Every template entry must be an object.');
+            }
+
+            if (typeof template.usageType !== 'string') {
+              fail('Every template entry must have a string usageType.');
+            }
+
+            if (templatesByUsageType.has(template.usageType)) {
+              fail(`Duplicate usageType: ${template.usageType}`);
+            }
+
+            templatesByUsageType.set(template.usageType, template);
+          }
+
+          for (const [usageType, expectedVariable] of expectedTemplates) {
+            const template = templatesByUsageType.get(usageType);
+
+            if (!template) {
+              fail(`Missing template for usageType: ${usageType}`);
+            }
+
+            if ('type' in template) {
+              fail(`${usageType} should use contentType, not type.`);
+            }
+
+            if (template.contentType !== 'text/html') {
+              fail(`${usageType} must use contentType: text/html.`);
+            }
+
+            if (typeof template.subject !== 'string' || template.subject.length === 0) {
+              fail(`${usageType} must have a non-empty subject.`);
+            }
+
+            if (typeof template.content !== 'string' || template.content.length === 0) {
+              fail(`${usageType} must have non-empty content.`);
+            }
+
+            const variables = [...template.content.matchAll(/\{\{[^}]+\}\}/g)].map((match) => match[0]);
+
+            if (!variables.includes(expectedVariable)) {
+              fail(`${usageType} must include ${expectedVariable}.`);
+            }
+
+            const unexpectedVariables = variables.filter((variable) => variable !== expectedVariable);
+
+            if (unexpectedVariables.length > 0) {
+              fail(`${usageType} contains unexpected variables: ${unexpectedVariables.join(', ')}`);
+            }
+          }
+
+          console.log('email-config.json is valid.');
+          NODE

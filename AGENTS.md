@@ -99,3 +99,15 @@ NODE
 - Keep the JSON key as `contentType`, not `type`.
 - Avoid adding extra Handlebars variables unless Logto email connectors support them.
 - Keep public asset URLs under `https://logto.io/` unless intentionally replacing them with customer-owned assets.
+
+## Commit lint
+
+This repository does not use Husky or project-level npm dependencies for commit linting. Conventional commit checks run in GitHub Actions via `.github/workflows/commit-lint.yml`.
+
+The workflow validates both the pull request title and every commit subject in the pull request. This matters because the repository may use squash merge, regular merge, or rebase merge.
+
+## JSON validation
+
+`email-config.json` is validated in GitHub Actions via `.github/workflows/validate-email-config.yml`.
+
+The workflow runs on pull requests and pushes to `main` or `master`. It checks that the JSON parses, contains exactly the 9 expected usage types, uses `contentType: "text/html"`, and only contains the supported template variables.

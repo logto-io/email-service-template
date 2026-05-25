@@ -1,0 +1,60 @@
+name: Commit lint
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  commit-lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate PR title and commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|release|revert|style|test)(\([a-z0-9-]+\))?!?: .+$'
+
+          validate_message() {
+            local label="$1"
+            local message="$2"
+
+            if [[ ! "$message" =~ $pattern ]]; then
+              echo "::error::$label does not follow the conventional commit format: $message"
+              echo "Expected format: type(scope): subject or type: subject"
+              echo "Allowed types: build, chore, ci, docs, feat, fix, perf, refactor, release, revert, style, test"
+              echo "Scope is optional and must be lowercase kebab-case when present."
+              exit 1
+            fi
+          }
+
+          validate_message "PR title" "$PR_TITLE"
+
+          mapfile -t commit_subjects < <(
+            gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/commits" \
+              --jq '.[].commit.message | split("\n")[0]'
+          )
+
+          if [[ ${#commit_subjects[@]} -eq 0 ]]; then
+            echo "::error::No commits found in this pull request."
+            exit 1
+          fi
+
+          for subject in "${commit_subjects[@]}"; do
+            validate_message "Commit subject" "$subject"
+          done
+
+          echo "PR title and commit messages are valid."
